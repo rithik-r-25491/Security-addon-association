@@ -34,7 +34,7 @@
 <section class="lower">
 <div class="panel"><div class="panelhead"><h2>Developer association list</h2><span class="hint">Highest ticket count first</span></div><div id="developerList" class="devlist"></div></div>
 
-</section><div class="foot">Source: Uploaded VUDSheet JSON · All panels use the same merged ticket IDs and active filters.</div>
+</section><div class="foot">Source: Uploaded VUDSheet JSON · All panels use the same merged ticket IDs and active filters. Associated: removals are saved in this browser and remain removed after refresh or weekly re-import.</div>
 </main>
 <script>
 const DATA = [];
@@ -73,10 +73,22 @@ function mergeTickets(source){
 // Weekly imports are kept in localStorage and override base rows with the same ticket ID.
 const STORE_KEY='associationImportedRows';
 function loadImported(){try{return JSON.parse(localStorage.getItem(STORE_KEY))||[]}catch(e){return[]}}
-function saveImported(){try{localStorage.setItem(STORE_KEY,JSON.stringify(importedRows));return true}catch(e){return false}}
+function saveImported(rows=importedRows){try{localStorage.setItem(STORE_KEY,JSON.stringify(rows));return true}catch(e){return false}}
 let importedRows=loadImported();
 let TICKETS=[];
-const removedAssociations=new Set();
+const REMOVED_KEY='associationRemovedAssociations';
+function loadRemovedAssociations(){
+  try{
+    const values=JSON.parse(localStorage.getItem(REMOVED_KEY)||'[]');
+    if(!Array.isArray(values)||values.some(value=>typeof value!=='string'))throw new Error('Invalid saved removals.');
+    return new Set(values);
+  }catch(error){
+    console.error('Unable to load saved ticket removals.',error);
+    alert('Unable to load saved ticket removals. Check browser storage before removing tickets.');
+    return new Set();
+  }
+}
+const removedAssociations=loadRemovedAssociations();
 const expandedDevs=new Set();
 const selected={module:new Set(),dev:new Set(),month:new Set()};
 const allValues={module:[],dev:[],month:[]};
@@ -149,6 +161,15 @@ function update(){
       removeButton.title=`Remove ticket ${t.ticketId} from ${d.name}`;
       removeButton.setAttribute('aria-label',`Remove ticket ${t.ticketId} association from ${d.name}`);
       removeButton.addEventListener('click',()=>{
+        const next=new Set(removedAssociations);
+        next.add(`${t.ticketId}\u0000${d.name}`);
+        try{
+          localStorage.setItem(REMOVED_KEY,JSON.stringify([...next]));
+        }catch(error){
+          console.error('Unable to save ticket removal.',error);
+          alert('Ticket was not removed because browser storage could not save the change.');
+          return;
+        }
         removedAssociations.add(`${t.ticketId}\u0000${d.name}`);
         update();
       });
@@ -264,7 +285,11 @@ authForm.addEventListener('submit',async e=>{
     return;
   }
   failedLogins=0;
-  importedRows=[];saveImported();removedAssociations.clear();rebuild();update();
+  if(!saveImported([])){
+    authStatus.textContent='Data was not deleted because browser storage could not save the change.';
+    return;
+  }
+  importedRows=[];rebuild();update();
   authModal.hidden=true;
   showImportStatus('All imported ticket data deleted.');importModal.hidden=false;
 });
